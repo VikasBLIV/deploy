@@ -16,16 +16,51 @@ def portfolio_state_to_df(portfolio_state):
     data = []
     for account, exchanges in portfolio_state.items():
         for exchange, tokens_info in exchanges.items():
+            # Special handling for XTrading data
+            if "xtrading" in exchange.lower():
+                # Use XTrading-specific data format
+                try:
+                    import requests
+                    response = requests.get(
+                        "http://hummingbot-api:8000/xtrading-complete/balances",
+                        auth=("admin", "admin")
+                    )
+                    if response.status_code == 200:
+                        xtrading_data = response.json()
+                        for token, balance_info in xtrading_data.items():
+                            row = {
+                                "account": account,
+                                "exchange": exchange,
+                                "token": token,
+                                "price": balance_info.get("price", 0.0),
+                                "units": balance_info.get("total", 0.0),
+                                "available_units": balance_info.get("free", 0.0),
+                                "value": balance_info.get("value", 0.0)
+                            }
+                            data.append(row)
+                        continue
+                except:
+                    pass
+            
+            # Standard portfolio handling for other exchanges
             for info in tokens_info:
-                data.append({
+                # Safely get values with defaults for missing fields
+                row = {
                     "account": account,
                     "exchange": exchange,
-                    "token": info["token"],
-                    "price": info["price"],
-                    "units": info["units"],
-                    "value": info["value"],
-                    "available_units": info["available_units"],
-                })
+                    "token": info.get("token", "UNKNOWN"),
+                    "price": info.get("price", 0.0),
+                    "units": info.get("units", 0.0),
+                    "available_units": info.get("available_units", 0.0),
+                }
+                # Calculate value if not provided
+                if "value" in info:
+                    row["value"] = info["value"]
+                else:
+                    # Calculate value from price * units
+                    row["value"] = row["price"] * row["units"]
+                
+                data.append(row)
     return pd.DataFrame(data)
 
 
@@ -187,7 +222,26 @@ def portfolio_overview():
     
     # Convert to DataFrame
     portfolio_df = portfolio_state_to_df(filtered_portfolio_state)
-    total_balance_usd = round(portfolio_df["value"].sum(), 2)
+    
+    # Calculate total balance with error handling for missing 'value' column
+    try:
+        if "value" in portfolio_df.columns:
+            total_balance_usd = round(portfolio_df["value"].sum(), 2)
+        else:
+            # Fallback: calculate value from price and units if value column missing
+            if "price" in portfolio_df.columns and "units" in portfolio_df.columns:
+                portfolio_df["value"] = portfolio_df["price"] * portfolio_df["units"]
+                total_balance_usd = round(portfolio_df["value"].sum(), 2)
+            else:
+                total_balance_usd = 0.0
+                st.warning("Portfolio value calculation unavailable - missing price/value data from connector")
+    except Exception as e:
+        total_balance_usd = 0.0
+        st.error(f"Error calculating portfolio value: {str(e)}")
+        # Debug info
+        st.write("Available DataFrame columns:", list(portfolio_df.columns) if not portfolio_df.empty else "No data")
+        if not portfolio_df.empty:
+            st.write("Sample data:", portfolio_df.head())
     
     # Display metrics
     col1, col2, col3, col4 = st.columns(4)
@@ -209,9 +263,14 @@ def portfolio_overview():
     
     with c1:
         # Portfolio allocation pie chart
-        portfolio_df['% Allocation'] = (portfolio_df['value'] / total_balance_usd) * 100
-        portfolio_df['label'] = portfolio_df['token'] + ' ($' + portfolio_df['value'].apply(
-            lambda x: f'{x:,.2f}') + ')'
+        # Ensure 'value' column exists before creating visualizations
+        if "value" in portfolio_df.columns and not portfolio_df.empty and total_balance_usd > 0:
+            portfolio_df['% Allocation'] = (portfolio_df['value'] / total_balance_usd) * 100
+            portfolio_df['label'] = portfolio_df['token'] + ' ($' + portfolio_df['value'].apply(
+                lambda x: f'{x:,.2f}') + ')'
+        else:
+            st.warning("Cannot create portfolio visualization - missing portfolio data or zero balance")
+            st.stop()
         
         fig = px.sunburst(portfolio_df,
                           path=['account', 'exchange', 'label'],

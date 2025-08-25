@@ -14,19 +14,23 @@ NUM_COLUMNS = 4
 
 def get_all_connectors_config_map():
     # Get fresh client instance inside cached function
-    connectors = client.connectors.list_connectors()
-    config_map_dict = {}
-    for connector_name in connectors:
-        try:
-            config_map = client.connectors.get_config_map(connector_name=connector_name)
-            config_map_dict[connector_name] = config_map
-        except Exception as e:
-            st.warning(f"Could not get config map for {connector_name}: {e}")
-            config_map_dict[connector_name] = []
-    return config_map_dict
+    try:
+        connectors = client.connectors.list_connectors()
+        config_map_dict = {}
+        for connector_name in connectors:
+            try:
+                config_map = client.connectors.get_config_map(connector_name=connector_name)
+                config_map_dict[connector_name] = config_map
+            except Exception as e:
+                st.warning(f"Could not get config map for {connector_name}: {e}")
+                config_map_dict[connector_name] = []
+        return config_map_dict
+    except Exception as e:
+        st.error(f"Failed to get connectors: {e}")
+        return {}
 
 
-all_connector_config_map = get_all_connectors_config_map()
+# Don't cache at module level - call dynamically
 
 
 @st.fragment
@@ -79,8 +83,10 @@ def accounts_section():
     with c2:
         # Section to delete an existing account
         st.header("Delete an Account")
+        # Get fresh accounts list to ensure dropdown reflects current state
+        fresh_accounts_delete = client.accounts.list_accounts()
         delete_account_name = st.selectbox("Select Account to Delete",
-                                           options=accounts if accounts else ["No accounts available"], )
+                                           options=fresh_accounts_delete if fresh_accounts_delete else ["No accounts available"], )
         if st.button("Delete Account"):
             if delete_account_name and delete_account_name != "No accounts available":
                 response = client.accounts.delete_account(delete_account_name)
@@ -95,8 +101,10 @@ def accounts_section():
     with c3:
         # Section to delete a credential from an existing account
         st.header("Delete Credential")
+        # Get fresh accounts list to ensure dropdown reflects current state
+        fresh_accounts_cred = client.accounts.list_accounts()
         delete_account_cred_name = st.selectbox("Select the credentials account",
-                                                options=accounts if accounts else ["No accounts available"], )
+                                                options=fresh_accounts_cred if fresh_accounts_cred else ["No accounts available"], )
         credentials_data = client.accounts.list_account_credentials(delete_account_cred_name)
         # Handle different possible return formats
         if isinstance(credentials_data, list):
@@ -139,13 +147,23 @@ st.markdown("---")
 
 
 # Section to add credentials
-@st.fragment
+# Removed @st.fragment to ensure fresh data on every render
 def add_credentials_section():
     st.header("Add Credentials")
+    
+    # Initialize form reset counter in session state
+    if 'form_reset_counter' not in st.session_state:
+        st.session_state.form_reset_counter = 0
+    
     c1, c2 = st.columns([1, 1])
     with c1:
-        account_name = st.selectbox("Select Account", options=accounts if accounts else ["No accounts available"])
+        # Get fresh accounts list to ensure dropdown reflects current state
+        fresh_accounts = client.accounts.list_accounts()
+        account_name = st.selectbox("Select Account", 
+                                  options=fresh_accounts if fresh_accounts else ["No accounts available"])
     with c2:
+        # Get connectors dynamically
+        all_connector_config_map = get_all_connectors_config_map()
         all_connectors = list(all_connector_config_map.keys())
         binance_perpetual_index = all_connectors.index(
             "binance_perpetual") if "binance_perpetual" in all_connectors else None
@@ -166,14 +184,16 @@ def add_credentials_section():
         # Display XRPL-specific fields
         for field, default_value in xrpl_fields.items():
             if field == "xrpl_secret_key":
-                config_inputs[field] = st.text_input(field, type="password", key=f"{connector_name}_{field}")
+                config_inputs[field] = st.text_input(field, type="password", key=f"{connector_name}_{field}_{st.session_state.form_reset_counter}")
             else:
-                config_inputs[field] = st.text_input(field, value=default_value, key=f"{connector_name}_{field}")
+                config_inputs[field] = st.text_input(field, value=default_value, key=f"{connector_name}_{field}_{st.session_state.form_reset_counter}")
 
         if st.button("Submit Credentials"):
             response = client.accounts.add_credential(account_name, connector_name, config_inputs)
             if response:
                 st.success(response)
+                # Increment form reset counter to clear form fields
+                st.session_state.form_reset_counter += 1
                 try:
                     st.rerun(scope="fragment")
                 except Exception:
@@ -183,13 +203,15 @@ def add_credentials_section():
         cols = st.columns(NUM_COLUMNS)
         for i, config in enumerate(config_map):
             with cols[i % (NUM_COLUMNS - 1)]:
-                config_inputs[config] = st.text_input(config, type="password", key=f"{connector_name}_{config}")
+                config_inputs[config] = st.text_input(config, type="password", key=f"{connector_name}_{config}_{st.session_state.form_reset_counter}")
 
         with cols[-1]:
             if st.button("Submit Credentials"):
                 response = client.accounts.add_credential(account_name, connector_name, config_inputs)
                 if response:
                     st.success(response)
+                    # Increment form reset counter to clear form fields
+                    st.session_state.form_reset_counter += 1
                     try:
                         st.rerun(scope="fragment")
                     except Exception:

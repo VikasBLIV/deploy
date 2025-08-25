@@ -31,7 +31,7 @@ def user_inputs():
             # Basic parameters
             c1, c2 = st.columns(2)
             with c1:
-                connector_name = st.text_input("Connector Name", value="binance_perpetual")
+                connector_name = st.text_input("Connector Name", value="xtrading_perpetual_testnet")
                 # Side selection
                 side = st.selectbox(
                     "Side",
@@ -41,12 +41,12 @@ def user_inputs():
                 )
                 leverage = st.number_input("Leverage", min_value=1, value=20)
             with c2:
-                trading_pair = st.text_input("Trading Pair", value="WLD-USDT")
+                trading_pair = st.text_input("Trading Pair", value="BTC-USDT")
                 # Amount parameter
                 total_amount_quote = st.number_input(
                     "Total Amount (Quote)",
                     min_value=0.0,
-                    value=200.0,
+                    value=100.0,
                     help="Total amount in quote currency to use for trading"
                 )
                 position_mode = st.selectbox(

@@ -26,7 +26,7 @@ if "selected_account" not in st.session_state:
 if "selected_connector" not in st.session_state:
     st.session_state.selected_connector = None
 if "selected_market" not in st.session_state:
-    st.session_state.selected_market = {"connector": "binance_perpetual", "trading_pair": "BTC-USDT"}
+    st.session_state.selected_market = {"connector": "xtrading_perpetual_testnet", "trading_pair": "BTC-USDT"}
 if "candles_connector" not in st.session_state:
     st.session_state.candles_connector = None
 if "auto_refresh_enabled" not in st.session_state:
@@ -79,6 +79,11 @@ def get_candles_connectors():
 def get_positions():
     """Get current positions."""
     try:
+        # Special handling for XTrading
+        connector = st.session_state.selected_market.get("connector", "")
+        if "xtrading" in connector.lower():
+            return get_xtrading_positions_display()
+            
         response = backend_api_client.trading.get_positions(limit=100)
         # Handle both response formats
         if isinstance(response, list):
@@ -94,9 +99,24 @@ def get_positions():
         return []
 
 
+def get_xtrading_positions_display():
+    """Get XTrading positions for display using complete integration."""
+    try:
+        # Use the new complete integration
+        return get_xtrading_positions()
+    except Exception as e:
+        st.warning(f"Error getting XTrading positions display: {e}")
+        return []
+
+
 def get_active_orders():
     """Get active orders."""
     try:
+        # Special handling for XTrading
+        connector = st.session_state.selected_market.get("connector", "")
+        if "xtrading" in connector.lower():
+            return get_xtrading_active_orders_display()
+            
         response = backend_api_client.trading.get_active_orders(limit=100)
         # Handle both response formats
         if isinstance(response, list):
@@ -114,9 +134,24 @@ def get_active_orders():
         return []
 
 
+def get_xtrading_active_orders_display():
+    """Get XTrading active orders for display using complete integration."""
+    try:
+        # Use the new complete integration
+        return get_xtrading_active_orders()
+    except Exception as e:
+        st.warning(f"Error getting XTrading active orders: {e}")
+        return []
+
+
 def get_order_history():
     """Get recent order history."""
     try:
+        # Special handling for XTrading
+        connector = st.session_state.selected_market.get("connector", "")
+        if "xtrading" in connector.lower():
+            return get_xtrading_order_history_display()
+            
         # Try to get orders instead of order_history since that method doesn't exist
         response = backend_api_client.trading.search_orders(limit=50)
         # Handle both response formats
@@ -135,15 +170,40 @@ def get_order_history():
         return []
 
 
+def get_xtrading_order_history_display():
+    """Get XTrading order history for display using complete integration."""
+    try:
+        # Use the new complete integration
+        return get_xtrading_order_history()
+    except Exception as e:
+        st.warning(f"Error getting XTrading order history: {e}")
+        return []
+
+
 def get_order_book(connector, trading_pair, depth=10):
     """Get order book data for the selected trading pair."""
     try:
+        # Special handling for XTrading
+        if "xtrading" in connector.lower():
+            import requests
+            response = requests.get(
+                "http://hummingbot-api:8000/xtrading-complete/orderbook",
+                params={"tick_size": "0.001"},
+                auth=("admin", "admin")
+            )
+            if response.status_code == 200:
+                return response.json()
+            else:
+                st.warning(f"Failed to get XTrading orderbook: {response.text}")
+                return {}
+        
+        # Standard implementation for other connectors
         response = backend_api_client.market_data.get_order_book(
             connector_name=connector,
             trading_pair=trading_pair,
             depth=depth
         )
-
+        
         # Handle both response formats
         if isinstance(response, dict):
             if "status" in response and response.get("status") == "success":
@@ -159,6 +219,19 @@ def get_order_book(connector, trading_pair, depth=10):
 def get_funding_rate(connector, trading_pair):
     """Get funding rate for perpetual contracts."""
     try:
+        # Special handling for XTrading
+        if "xtrading" in connector.lower():
+            import requests
+            response = requests.get(
+                "http://hummingbot-api:8000/xtrading-complete/funding",
+                auth=("admin", "admin")
+            )
+            if response.status_code == 200:
+                return response.json()
+            else:
+                st.warning(f"Failed to get XTrading funding: {response.text}")
+                return {}
+        
         # Only try to get funding rate for perpetual connectors
         if "perpetual" in connector.lower():
             response = backend_api_client.market_data.get_funding_info(
@@ -175,6 +248,160 @@ def get_funding_rate(connector, trading_pair):
         return {}
     except Exception:
         return {}
+
+
+def get_xtrading_balances():
+    """Get XTrading account balances using complete integration."""
+    try:
+        import requests
+        params = {
+            "account_name": st.session_state.get("selected_account", "Vikas"),
+            "connector_name": st.session_state.get("selected_connector", "xtrading_perpetual_testnet")
+        }
+        response = requests.get(
+            "http://hummingbot-api:8000/xtrading-complete/balances",
+            params=params,
+            auth=("admin", "admin")
+        )
+        if response.status_code == 200:
+            balances_data = response.json()
+            
+            # Convert to Trading Hub format
+            balances = []
+            for token, info in balances_data.items():
+                balances.append({
+                    "exchange": "xtrading_perpetual_testnet",
+                    "token": token,
+                    "total": info.get("total", 0),
+                    "available": info.get("free", 0),
+                    "price": info.get("price", 0),
+                    "value": info.get("value", 0)
+                })
+            return balances
+        else:
+            st.warning(f"Failed to get XTrading balances: {response.text}")
+            return []
+    except Exception as e:
+        st.warning(f"Error getting XTrading balances: {e}")
+        return []
+
+
+def get_xtrading_positions():
+    """Get XTrading account positions using complete integration."""
+    try:
+        import requests
+        params = {
+            "account_name": st.session_state.get("selected_account", "Vikas"),
+            "connector_name": st.session_state.get("selected_connector", "xtrading_perpetual_testnet")
+        }
+        response = requests.get(
+            "http://hummingbot-api:8000/xtrading-complete/positions",
+            params=params,
+            auth=("admin", "admin")
+        )
+        if response.status_code == 200:
+            return response.json()
+        else:
+            st.warning(f"Failed to get XTrading positions: {response.text}")
+            return []
+    except Exception as e:
+        st.warning(f"Error getting XTrading positions: {e}")
+        return []
+
+
+def get_xtrading_active_orders():
+    """Get XTrading active orders using complete integration."""
+    try:
+        import requests
+        params = {
+            "account_name": st.session_state.get("selected_account", "Vikas"),
+            "connector_name": st.session_state.get("selected_connector", "xtrading_perpetual_testnet")
+        }
+        response = requests.get(
+            "http://hummingbot-api:8000/xtrading-complete/orders",
+            params=params,
+            auth=("admin", "admin")
+        )
+        if response.status_code == 200:
+            return response.json()
+        else:
+            st.warning(f"Failed to get XTrading active orders: {response.text}")
+            return []
+    except Exception as e:
+        st.warning(f"Error getting XTrading active orders: {e}")
+        return []
+
+
+def get_xtrading_order_history():
+    """Get XTrading order history using complete integration."""
+    try:
+        import requests
+        params = {
+            "account_name": st.session_state.get("selected_account", "Vikas"),
+            "connector_name": st.session_state.get("selected_connector", "xtrading_perpetual_testnet")
+        }
+        response = requests.get(
+            "http://hummingbot-api:8000/xtrading-complete/orders/history",
+            params=params,
+            auth=("admin", "admin")
+        )
+        if response.status_code == 200:
+            data = response.json()
+            return data.get("orders", [])
+        else:
+            st.warning(f"Failed to get XTrading order history: {response.text}")
+            return []
+    except Exception as e:
+        st.warning(f"Error getting XTrading order history: {e}")
+        return []
+
+
+def place_xtrading_order(side, order_type, amount, price=None):
+    """Place XTrading order using complete integration."""
+    try:
+        import requests
+        
+        # Get current account and connector from session state
+        account_name = st.session_state.get("selected_account", "Vikas")
+        connector_name = st.session_state.get("selected_connector", "xtrading_perpetual_testnet")
+        
+        if order_type.lower() == "market":
+            response = requests.post(
+                "http://hummingbot-api:8000/xtrading-complete/orders/market",
+                json={
+                    "account_name": account_name,
+                    "connector_name": connector_name,
+                    "side": side,
+                    "amount": amount
+                },
+                auth=("admin", "admin"),
+                headers={"Content-Type": "application/json"}
+            )
+        elif order_type.lower() == "limit":
+            if price is None:
+                return {"error": "Price required for limit orders"}
+            response = requests.post(
+                "http://hummingbot-api:8000/xtrading-complete/orders/limit",
+                json={
+                    "account_name": account_name,
+                    "connector_name": connector_name,
+                    "side": side,
+                    "amount": amount,
+                    "price": price
+                },
+                auth=("admin", "admin"),
+                headers={"Content-Type": "application/json"}
+            )
+        else:
+            return {"error": f"Unsupported order type: {order_type}"}
+        
+        if response.status_code == 200:
+            return response.json()
+        else:
+            return {"error": f"Failed to place order: {response.text}"}
+        
+    except Exception as e:
+        return {"error": str(e)}
 
 
 def get_trade_history(account_name, connector_name, trading_pair):
@@ -272,6 +499,24 @@ def get_market_data(connector, trading_pair, interval="1m", max_records=100, can
 def place_order(order_data):
     """Place a trading order."""
     try:
+        # Special handling for XTrading
+        connector = order_data.get("connector_name", "")
+        if "xtrading" in connector.lower():
+            result = place_xtrading_order(
+                side=order_data.get("trade_type"),
+                order_type=order_data.get("order_type"),
+                amount=order_data.get("amount"),
+                price=order_data.get("price")
+            )
+            
+            if result.get("success"):
+                st.success(f"✅ XTrading order placed successfully! Order ID: {result.get('order_id', 'N/A')}")
+                return True
+            else:
+                st.error(f"❌ XTrading order failed: {result.get('error', 'Unknown error')}")
+                return False
+        
+        # Standard Hummingbot order placement for other exchanges
         response = backend_api_client.trading.place_order(**order_data)
         if response.get("status") == "submitted":
             st.success(f"Order placed successfully! Order ID: {response.get('order_id')}")
@@ -508,7 +753,7 @@ def create_candlestick_chart(candles_data, connector_name="", trading_pair="", i
         return fig
 
 
-def create_order_book_chart(order_book_data, current_price=None, depth_percentage=1.0, trading_pair=""):
+def create_order_book_chart(order_book_data, current_price=None, depth_percentage=10.0, trading_pair=""):
     """Create an order book histogram with price on Y-axis and volume on X-axis."""
     if not order_book_data or not order_book_data.get("bids") or not order_book_data.get("asks"):
         fig = go.Figure()
@@ -536,15 +781,15 @@ def create_order_book_chart(order_book_data, current_price=None, depth_percentag
             fig.update_layout(**get_default_layout(title="Order Book", height=600, width=300))
             return fig, None, None
 
-        # Process bids and asks - they're already objects with price/amount keys
+        # Process bids and asks - XTrading uses 'quantity' field
         bids_df = pd.DataFrame(bids)
         asks_df = pd.DataFrame(asks)
 
-        # Convert to float
+        # Convert to float and rename quantity to amount for consistency
         bids_df['price'] = bids_df['price'].astype(float)
-        bids_df['amount'] = bids_df['amount'].astype(float)
+        bids_df['amount'] = bids_df['quantity'].astype(float)
         asks_df['price'] = asks_df['price'].astype(float)
-        asks_df['amount'] = asks_df['amount'].astype(float)
+        asks_df['amount'] = asks_df['quantity'].astype(float)
 
         # Convert amounts to quote asset (USDT) for better normalization
         bids_df['quote_volume'] = bids_df['price'] * bids_df['amount']
@@ -881,9 +1126,14 @@ with selection_col:
 
     # All selection in one column
     if accounts_list:
-        # Default to first account if not set
+        # Default to Vikas account (with XTrading credentials) if available, otherwise first account
         if st.session_state.selected_account is None:
-            st.session_state.selected_account = accounts_list[0]
+            if "Vikas" in accounts_list:
+                st.session_state.selected_account = "Vikas"
+            elif "VikasV2" in accounts_list:
+                st.session_state.selected_account = "VikasV2"
+            else:
+                st.session_state.selected_account = accounts_list[0]
 
         selected_account = st.selectbox(
             "📱 Account",
@@ -990,7 +1240,7 @@ with market_data_col:
                 "📊 Depth ±%",
                 min_value=0.1,
                 max_value=10.0,
-                value=1.0,
+                value=10.0,
                 step=0.1,
                 format="%.1f",
                 key="depth_percentage"
@@ -1054,8 +1304,8 @@ with market_data_col:
                         )
                     except Exception:
                         # Fallback to simple calculation if API fails
-                        total_bid_volume = sum(float(bid["amount"] * bid["price"]) for bid in order_book["bids"])
-                        total_ask_volume = sum(float(ask["amount"] * ask["price"]) for ask in order_book["asks"])
+                        total_bid_volume = sum(float(bid["quantity"]) * float(bid["price"]) for bid in order_book["bids"])
+                        total_ask_volume = sum(float(ask["quantity"]) * float(ask["price"]) for ask in order_book["asks"])
 
                         st.metric(
                             "📊 Buy Depth (USDT)",
@@ -1077,10 +1327,10 @@ with market_data_col:
             if "perpetual" in connector.lower():
                 funding_data = get_funding_rate(connector, trading_pair)
                 if funding_data and "funding_rate" in funding_data:
-                    funding_rate = float(funding_data["funding_rate"]) * 100
+                    funding_rate = float(funding_data["funding_rate"])  # Use raw API value
                     st.metric(
                         "💸 Funding Rate",
-                        f"{funding_rate:.4f}%"
+                        f"{funding_rate:.6f}"  # Show more precision since it's already in decimal form
                     )
                 else:
                     st.metric("💸 Funding Rate", "N/A")
@@ -1137,7 +1387,7 @@ def show_trading_data():
     current_price = 0.0
     if prices and trading_pair in prices:
         current_price = float(prices[trading_pair])
-    depth_percentage = st.session_state.get("depth_percentage", 1.0)
+    depth_percentage = st.session_state.get("depth_percentage", 10.0)
 
     with chart_col:
         st.subheader("📈 Price Chart")
@@ -1199,6 +1449,50 @@ def show_trading_data():
 
     with orderbook_col:
         st.subheader("📊 Order Book")
+        
+        # Debug: Show orderbook data status and wallet info
+        if order_book:
+            bids_count = len(order_book.get("bids", []))
+            asks_count = len(order_book.get("asks", []))
+            st.caption(f"📊 Data: {bids_count} bids, {asks_count} asks")
+        else:
+            st.caption("❌ No orderbook data")
+            
+        # Show wallet address for XTrading
+        if "xtrading" in connector.lower():
+            try:
+                import requests
+                params = {
+                    "account_name": st.session_state.get("selected_account", "Vikas"),
+                    "connector_name": st.session_state.get("selected_connector", "xtrading_perpetual_testnet")
+                }
+                response = requests.get(
+                    "http://hummingbot-api:8000/xtrading-complete/wallet/info",
+                    params=params,
+                    auth=("admin", "admin")
+                )
+                if response.status_code == 200:
+                    wallet_info = response.json()
+                    wallet_address = wallet_info.get('wallet_address', 'Unknown')
+                    
+                    # Create wallet display with copy button
+                    col1, col2 = st.columns([3, 1])
+                    with col1:
+                        st.caption(f"💳 Wallet: {wallet_address[:10]}...")
+                    with col2:
+                        if st.button("📋", help="Copy wallet address", key="copy_wallet"):
+                            # Simple success indicator with full address
+                            st.markdown(f'<p style="color: green; font-size: 12px; margin: 0;">✓ Copied</p>', unsafe_allow_html=True)
+                            # Store in session state for JavaScript copy
+                            st.session_state["copy_address"] = wallet_address
+                            # Add JavaScript for actual clipboard copy
+                            st.markdown(f'''
+                            <script>
+                            navigator.clipboard.writeText("{wallet_address}");
+                            </script>
+                            ''', unsafe_allow_html=True)
+            except:
+                pass
 
         # Create and display order book chart
         orderbook_fig, price_min, price_max = create_order_book_chart(
@@ -1414,6 +1708,11 @@ def get_balances():
     try:
         if not st.session_state.selected_account:
             return []
+        
+        # Special handling for XTrading
+        connector = st.session_state.selected_market.get("connector", "")
+        if "xtrading" in connector.lower():
+            return get_xtrading_balances_display()
 
         # Get portfolio state for the selected account
         portfolio_state = backend_api_client.portfolio.get_state(
@@ -1436,6 +1735,16 @@ def get_balances():
         return balances
     except Exception as e:
         st.error(f"Failed to fetch balances: {e}")
+        return []
+
+
+def get_xtrading_balances_display():
+    """Get XTrading balances for display using complete integration."""
+    try:
+        # Use the new complete integration
+        return get_xtrading_balances()
+    except Exception as e:
+        st.warning(f"Error getting XTrading balances display: {e}")
         return []
 
 
